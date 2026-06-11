@@ -38,3 +38,4 @@
 - 並行 invocation 処理・高度なライフサイクル管理が必要になった場合
 
 その際は swift-aws-lambda-runtime v2 への置き換えを再評価する（ResizerCore は Lambda 非依存のため、影響は Bootstrap に閉じる）。
+再評価の際の調査メモ（v2 のストリーミング閉包 API・依存への影響等）は #13 に記録している。
