@@ -1,0 +1,7 @@
+.build/
+.swiftpm/
+*.artifactbundle.tar.gz
+env.yml
+.DS_Store
+node_modules/
+.serverless/
