@@ -8,12 +8,15 @@ public enum ImageUsecase {
     public static let maxLongEdge = 1920
 
     /// 長辺が maxLongEdge に収まる出力サイズを計算する。アスペクト比は維持し、拡大はしない。
+    /// 不正なサイズ（破損画像のメタデータ等）は AppError.invalidRequest を投げる。
     public static func targetSize(
         width: Int,
         height: Int,
         maxLongEdge: Int = ImageUsecase.maxLongEdge
-    ) -> (width: Int, height: Int) {
-        precondition(width > 0 && height > 0, "画像サイズは正の値であること")
+    ) throws -> (width: Int, height: Int) {
+        guard width > 0 && height > 0 else {
+            throw AppError.invalidRequest("画像サイズが不正です（width: \(width), height: \(height)）")
+        }
         let longEdge = max(width, height)
         guard longEdge > maxLongEdge else {
             return (width, height)

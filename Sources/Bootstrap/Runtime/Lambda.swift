@@ -48,7 +48,16 @@ struct LambdaRuntime {
         let base = try Self.baseURL()
         let session = Self.makeSession()
         while true {
-            let (event, response) = try await session.data(from: base.appendingPathComponent("invocation/next"))
+            let event: Data
+            let response: URLResponse
+            do {
+                (event, response) = try await session.data(from: base.appendingPathComponent("invocation/next"))
+            } catch {
+                // long poll の一時的な接続断でプロセスを落とすとコールドスタートを誘発するため、ログを残してリトライする
+                try? FileHandle.standardError.write(contentsOf: Data("invocation/next の取得に失敗、リトライする: \(error)\n".utf8))
+                try await Task.sleep(nanoseconds: 1_000_000_000)
+                continue
+            }
             guard let http = response as? HTTPURLResponse,
                   let requestId = http.value(forHTTPHeaderField: "Lambda-Runtime-Aws-Request-Id") else {
                 throw LambdaRuntimeError("invocation/next の応答に Lambda-Runtime-Aws-Request-Id が無い")
@@ -58,12 +67,14 @@ struct LambdaRuntime {
                 deadlineMs: http.value(forHTTPHeaderField: "Lambda-Runtime-Deadline-Ms").flatMap(Int.init),
                 invokedFunctionArn: http.value(forHTTPHeaderField: "Lambda-Runtime-Invoked-Function-Arn")
             )
+            let result: Data
             do {
-                let result = try await handler(event, context)
-                try await Self.post(session, url: base.appendingPathComponent("invocation/\(requestId)/response"), body: result)
+                result = try await handler(event, context)
             } catch {
                 try await Self.post(session, url: base.appendingPathComponent("invocation/\(requestId)/error"), body: Self.errorBody(error))
+                continue
             }
+            try await Self.post(session, url: base.appendingPathComponent("invocation/\(requestId)/response"), body: result)
         }
     }
 
@@ -80,7 +91,13 @@ struct LambdaRuntime {
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
         request.httpBody = body
-        _ = try await session.data(for: request)
+        // URLSession は HTTP 4xx/5xx では throw しないため、報告の拒否を成功扱いにしないよう自前で確認する
+        let (data, response) = try await session.data(for: request)
+        guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
+            let status = (response as? HTTPURLResponse).map { String($0.statusCode) } ?? "不明"
+            let body = String(data: data, encoding: .utf8) ?? ""
+            throw LambdaRuntimeError("Runtime API への POST が失敗（\(url.path), status: \(status), body: \(body)）")
+        }
     }
 
     private static func errorBody(_ error: Error) -> Data {

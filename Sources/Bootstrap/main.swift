@@ -19,7 +19,7 @@ case "processor":
     }
 default:
     await LambdaRuntime.reportInitError("不明なハンドラ名: \(handlerName)")
-    FileHandle.standardError.write(Data("不明なハンドラ名: \(handlerName)\n".utf8))
+    try? FileHandle.standardError.write(contentsOf: Data("不明なハンドラ名: \(handlerName)\n".utf8))
     exit(1)
 }
 
