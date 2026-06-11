@@ -1,0 +1,24 @@
+{
+  "configurations": [
+    {
+      "type": "swift",
+      "request": "launch",
+      "args": [],
+      "cwd": "${workspaceFolder:VRCDiscordImageResizer}",
+      "name": "Debug bootstrap",
+      "target": "bootstrap",
+      "configuration": "debug",
+      "preLaunchTask": "swift: Build Debug bootstrap"
+    },
+    {
+      "type": "swift",
+      "request": "launch",
+      "args": [],
+      "cwd": "${workspaceFolder:VRCDiscordImageResizer}",
+      "name": "Release bootstrap",
+      "target": "bootstrap",
+      "configuration": "release",
+      "preLaunchTask": "swift: Build Release bootstrap"
+    }
+  ]
+}
