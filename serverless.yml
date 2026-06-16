@@ -48,7 +48,9 @@ functions:
     url: true
     environment:
       # #5 で receiver が processor を Event invoke する際の宛先名。
-      PROCESSOR_FUNCTION_NAME: ${self:service}-${self:provider.stage}-processor
+      # Ref で processor の物理関数名を CloudFormation から取得する（命名規則変更に追従）。
+      PROCESSOR_FUNCTION_NAME:
+        Ref: ProcessorLambdaFunction
   processor:
     handler: processor
     timeout: 120

@@ -10,6 +10,8 @@
 # - .build-musl をスクラッチに使い、ホストの .build(Apple ネイティブ)を汚さない
 # - 生成物の chmod はコンテナ内(root)で行う。Linux ランナーでは root 所有になり
 #   コンテナ外の runner ユーザーでは chmod できないため。
+# - --rm でコンテナごと破棄されるため、SDK は $PWD/.swiftpm(gitignore 済み)を
+#   /root/.swiftpm にマウントしてホスト側へキャッシュし、毎回の再ダウンロードを避ける。
 set -euo pipefail
 
 SWIFT_IMAGE="swift:6.3.2-noble"
@@ -17,11 +19,16 @@ STATIC_SDK_URL="https://download.swift.org/swift-6.3.2-release/static-sdk/swift-
 STATIC_SDK_CHECKSUM="3fd798bef6f4408f1ea5a6f94ce4d4052830c4326ab85ebc04f983f01b3da407"
 SDK_NAME="aarch64-swift-linux-musl"
 
+mkdir -p .swiftpm
 docker run --rm --platform linux/arm64 \
   -v "$PWD":/work -w /work \
+  -v "$PWD/.swiftpm":/root/.swiftpm \
   "$SWIFT_IMAGE" \
   sh -euc "
-    if ! swift sdk list 2>/dev/null | grep -q '$SDK_NAME'; then
+    # swift sdk list はバンドル ID(swift-...-static-linux-...)を返す。ビルド時の
+    # --swift-sdk に渡すターゲット三つ組(aarch64-swift-linux-musl)とは別物なので、
+    # キャッシュ済み判定はバンドル ID 側(static-linux)で行う。
+    if ! swift sdk list 2>/dev/null | grep -q 'static-linux'; then
       swift sdk install '$STATIC_SDK_URL' --checksum '$STATIC_SDK_CHECKSUM'
     fi
     swift build --swift-sdk '$SDK_NAME' -c release --product bootstrap --scratch-path .build-musl
