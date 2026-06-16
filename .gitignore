@@ -1,4 +1,6 @@
 .build/
+.build-musl/
+bootstrap
 .swiftpm/
 *.artifactbundle.tar.gz
 env.yml
