@@ -22,16 +22,6 @@ provider:
   stage: ${opt:stage, self:custom.defaultStage}
   environment:
     ${file(./env.yml)}
-  iam:
-    role:
-      statements:
-        # receiver → processor の非同期(Event)起動に必要な InvokeFunction 権限。
-        # serverless 既定の共有ロールに対し processor のみを対象に付与する。
-        - Effect: Allow
-          Action:
-            - lambda:InvokeFunction
-          Resource:
-            - Fn::Sub: 'arn:aws:lambda:${AWS::Region}:${AWS::AccountId}:function:${self:service}-${self:provider.stage}-processor'
 
 package:
   patterns:
@@ -46,6 +36,9 @@ functions:
     handler: receiver
     timeout: 10
     url: true
+    # InvokeFunction を共有ロール(IamRoleLambdaExecution)に付けると processor まで
+    # 同権限を持ってしまうため、receiver だけ専用ロールに分離する。
+    role: ReceiverRole
     environment:
       # #5 で receiver が processor を Event invoke する際の宛先名。
       # Ref で processor の物理関数名を CloudFormation から取得する（命名規則変更に追従）。
@@ -54,3 +47,39 @@ functions:
   processor:
     handler: processor
     timeout: 120
+
+resources:
+  Resources:
+    # receiver 専用の実行ロール。processor は serverless 既定の共有ロールのまま。
+    ReceiverRole:
+      Type: AWS::IAM::Role
+      Properties:
+        AssumeRolePolicyDocument:
+          Version: '2012-10-17'
+          Statement:
+            - Effect: Allow
+              Principal:
+                Service: lambda.amazonaws.com
+              Action: sts:AssumeRole
+        Policies:
+          - PolicyName: ${self:service}-${self:provider.stage}-receiver-policy
+            PolicyDocument:
+              Version: '2012-10-17'
+              Statement:
+                # 既定ロール相当の CloudWatch Logs 権限（receiver のロググループ限定）。
+                - Effect: Allow
+                  Action:
+                    - logs:CreateLogStream
+                    - logs:CreateLogGroup
+                    - logs:TagResource
+                    - logs:PutLogEvents
+                  Resource:
+                    - Fn::Sub: 'arn:aws:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/lambda/${self:service}-${self:provider.stage}-receiver*:*'
+                # receiver → processor の非同期(Event)起動に必要な InvokeFunction 権限。
+                # 専用ロールは共有ロールと違い processor 関数への依存が循環しないため、
+                # Fn::GetAtt で ARN を解決できる。
+                - Effect: Allow
+                  Action:
+                    - lambda:InvokeFunction
+                  Resource:
+                    - Fn::GetAtt: [ProcessorLambdaFunction, Arn]
