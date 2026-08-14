@@ -1,0 +1,42 @@
+name: serverless-prod
+
+# master への push で prod ステージへデプロイする（雛形 github_notifications_slack 踏襲）。
+# build / test は build.yml 側で実施する。
+on:
+  push:
+    branches: [master]
+
+jobs:
+  deploy:
+    name: deploy
+    runs-on: ubuntu-24.04-arm
+    permissions:
+      id-token: write
+      contents: read
+    steps:
+      - name: setup node.js
+        uses: actions/setup-node@v4
+
+      - name: install sls
+        run: npm i -g serverless
+
+      - name: checkout
+        uses: actions/checkout@v4
+
+      - name: configure aws credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ap-northeast-1
+
+      - name: get env
+        run: |
+          aws s3 cp s3://limit7412-workflow-env/vrc-discord-image-resizer/prod/env.yml .
+
+      - name: install plugins
+        run: npm install
+
+      - name: deploy
+        run: sls deploy --stage prod
+        env:
+          SERVERLESS_ACCESS_KEY: ${{ secrets.SERVERLESS_ACCESS_KEY }}

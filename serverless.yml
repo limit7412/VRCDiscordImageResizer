@@ -1,0 +1,56 @@
+service: vrc-discord-image-resizer
+
+# 構成は limit7412/github_notifications_slack の serverless.yml を雛形とし、
+# Crystal → Swift / 単一関数 → 2関数(receiver / processor) に写像したもの（issue #3）。
+
+plugins:
+  - serverless-plugin-scripts
+
+custom:
+  defaultStage: dev
+  scripts:
+    hooks:
+      # sls deploy / sls package 時に bootstrap を静的ビルドする。
+      # 詳細は scripts/build-bootstrap.sh を参照（Docker + Static Linux SDK で musl 完全静的）。
+      'before:package:createDeploymentArtifacts': ./scripts/build-bootstrap.sh
+
+provider:
+  name: aws
+  runtime: provided.al2023
+  architecture: arm64
+  region: ap-northeast-1
+  stage: ${opt:stage, self:custom.defaultStage}
+  environment:
+    ${file(./env.yml)}
+  iam:
+    role:
+      statements:
+        # receiver → processor の非同期(Event)起動に必要な InvokeFunction 権限。
+        # serverless 既定の共有ロールに対し processor のみを対象に付与する。
+        - Effect: Allow
+          Action:
+            - lambda:InvokeFunction
+          Resource:
+            - Fn::Sub: 'arn:aws:lambda:${AWS::Region}:${AWS::AccountId}:function:${self:service}-${self:provider.stage}-processor'
+
+package:
+  patterns:
+    - '!./**'
+    - bootstrap
+
+functions:
+  # provided ランタイムはパッケージ直下の bootstrap を実行する。
+  # handler 文字列は _HANDLER として渡され、Sources/Bootstrap/main.swift の
+  # ディスパッチ（case "receiver" / "processor"）と一致させる必要がある。
+  receiver:
+    handler: receiver
+    timeout: 10
+    url: true
+    environment:
+      # #5 で receiver が processor を Event invoke する際の宛先名。
+      # Ref で processor の物理関数名を CloudFormation から取得する（命名規則変更に追従）。
+      PROCESSOR_FUNCTION_NAME:
+        Ref: ProcessorLambdaFunction
+  processor:
+    handler: processor
+    timeout: 120
